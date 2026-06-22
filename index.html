@@ -1,0 +1,1894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Words Per Minute Reader</title>
+<meta name="theme-color" content="#1e1f26">
+<meta name="description" content="Offline speed reader — read one word at a time at your chosen pace.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="WPM Reader">
+<style>
+  :root {
+    --bg: #1e1f26;
+    --panel: #2a2c36;
+    --panel-2: #32343f;
+    --accent: #4f9dff;
+    --text: #e8e8ea;
+    --muted: #9a9cae;
+    --border: #3c3e4a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+  header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+  header p {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  main {
+    flex: 1;
+    display: flex;
+    gap: 20px;
+    padding: 20px 24px;
+    min-height: 0;
+  }
+  @media (max-width: 880px) {
+    main { flex-direction: column; }
+  }
+
+  /* ---- Display area ---- */
+  .stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .display {
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+    min-height: 240px;
+    padding: 20px;
+  }
+  /* guide lines + reference marker for the focal letter */
+  .display::before, .display::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    width: 2px;
+    height: 14px;
+    background: var(--border);
+    transform: translateX(-50%);
+  }
+  .display::before { top: 22px; }
+  .display::after { bottom: 22px; }
+  #word {
+    font-size: 64px;
+    font-weight: 600;
+    line-height: 1.1;
+    white-space: pre;
+    text-align: center;
+    font-variant-ligatures: none;
+  }
+  .pivot { color: #ff4d4d; }
+
+  .transport {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .transport button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .transport button:hover { background: #3c3e4a; }
+  .transport button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0b1320;
+    font-weight: 600;
+  }
+  .transport button.primary:hover { background: #6aafff; }
+  .transport button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .progress-wrap { flex: 1; min-width: 160px; }
+  .progress-track {
+    height: 6px;
+    background: var(--panel-2);
+    border-radius: 4px;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+  }
+  .counter {
+    font-size: 13px;
+    color: var(--muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- Control panel ---- */
+  .panel {
+    width: 320px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    overflow-y: auto;
+  }
+  @media (max-width: 880px) {
+    .panel { width: 100%; }
+  }
+  .control label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .control label .val {
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .wpm-big {
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .wpm-big strong {
+    color: var(--accent);
+    font-size: 22px;
+    font-weight: 700;
+  }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+  }
+  .switch { position: relative; display: inline-block; width: 46px; height: 26px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider-toggle {
+    position: absolute; inset: 0;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 26px;
+    transition: 0.2s;
+  }
+  .slider-toggle::before {
+    content: "";
+    position: absolute;
+    height: 18px; width: 18px;
+    left: 3px; top: 3px;
+    background: var(--muted);
+    border-radius: 50%;
+    transition: 0.2s;
+  }
+  .switch input:checked + .slider-toggle { background: var(--accent); border-color: var(--accent); }
+  .switch input:checked + .slider-toggle::before { transform: translateX(20px); background: #0b1320; }
+
+  .color-row { display: flex; align-items: center; gap: 12px; }
+  input[type="color"] {
+    width: 46px; height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel-2);
+    cursor: pointer;
+    padding: 2px;
+  }
+  .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+  .swatch {
+    width: 24px; height: 24px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .divider { height: 1px; background: var(--border); }
+  .panel h2 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    margin: 0;
+  }
+  textarea {
+    width: 100%;
+    min-height: 120px;
+    resize: vertical;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    font-size: 14px;
+    line-height: 1.5;
+    font-family: inherit;
+  }
+  textarea:focus, input:focus { outline: 1px solid var(--accent); }
+  .field-meta {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+    text-align: right;
+  }
+  .hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+  select {
+    width: 100%;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 10px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  #timeRemaining {
+    font-size: 13px;
+    color: var(--muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Smooth transition when switching themes */
+  body, .display, .panel, textarea, select, .transport button, #importBtn {
+    transition: background-color 0.25s, color 0.25s, border-color 0.25s;
+  }
+
+  /* ---- Light theme (when dark mode is toggled off) ---- */
+  .light {
+    --bg: #f4f5f7;
+    --panel: #ffffff;
+    --panel-2: #eceff3;
+    --accent: #2f6fed;
+    --text: #1c1e26;
+    --muted: #5f6473;
+    --border: #d4d8e0;
+  }
+  .light .transport button.primary { color: #ffffff; }
+  .light .switch input:checked + .slider-toggle::before { background: #ffffff; }
+
+  /* ---- Import controls ---- */
+  .input-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .input-head label { margin: 0; display: block; }
+  #importBtn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  #importBtn:hover { background: #3c3e4a; border-color: var(--accent); }
+  #importBtn:disabled { opacity: 0.5; cursor: progress; }
+  textarea.drag-over {
+    border-color: var(--accent);
+    border-style: dashed;
+    background: #2f3340;
+  }
+  .field-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+  #importStatus.error { color: #ff8a8a; }
+  #importStatus.ok { color: #7fffd4; }
+
+  /* ---- Segmented (chaptered) progress bar ---- */
+  .progress-track {
+    height: 8px;
+    background: transparent;
+    border-radius: 4px;
+    overflow: visible;
+    display: flex;
+    gap: 2px;
+    align-items: stretch;
+    transition: height 0.12s;
+  }
+  .progress-wrap:hover .progress-track { height: 12px; }
+  .seg {
+    position: relative;
+    background: var(--panel-2);
+    border-radius: 2px;
+    overflow: hidden;
+    min-width: 2px;
+    cursor: pointer;
+  }
+  .seg-fill {
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 0%;
+    background: var(--accent);
+  }
+  .seg.active { box-shadow: inset 0 0 0 1px var(--accent); }
+  #chapterTip {
+    position: fixed;
+    pointer-events: none;
+    background: #11131a;
+    color: #fff;
+    border: 1px solid var(--border);
+    padding: 5px 9px;
+    border-radius: 7px;
+    font-size: 12px;
+    white-space: nowrap;
+    transform: translate(-50%, -130%);
+    opacity: 0;
+    transition: opacity 0.1s;
+    z-index: 50;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---- Chapter navigation row ---- */
+  .chapter-nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .chapter-nav.hidden { display: none; }
+  .chapter-nav select { flex: 1; }
+  .icon-btn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 11px;
+    font-size: 14px;
+    cursor: pointer;
+    line-height: 1;
+  }
+  .icon-btn:hover { border-color: var(--accent); }
+  .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* ---- Bookmarks & library ---- */
+  .panel-btn {
+    width: 100%;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .panel-btn:hover { border-color: var(--accent); }
+  .row-2 { display: flex; gap: 8px; }
+  .row-2 > * { flex: 1; }
+  .bm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 200px;
+    overflow-y: auto;
+    margin-top: 10px;
+  }
+  .bm-empty { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .bm-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 8px;
+  }
+  .bm-go {
+    flex: 1;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--text);
+    cursor: pointer;
+    padding: 0;
+    font-size: 13px;
+    overflow: hidden;
+  }
+  .bm-go .bm-label { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bm-go .bm-sub { display: block; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .bm-del {
+    background: none; border: none;
+    color: var(--muted); cursor: pointer;
+    font-size: 16px; line-height: 1; padding: 2px 4px;
+  }
+  .bm-del:hover { color: #ff6b6b; }
+
+  /* ---- Header nav ---- */
+  .header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .nav-btn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 16px;
+    font-size: 14px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .nav-btn:hover { border-color: var(--accent); }
+  .hidden { display: none !important; }
+
+  /* ---- Library page ---- */
+  .library-view { flex: 1; padding: 20px 24px; overflow-y: auto; min-height: 0; }
+  .library-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .library-head h2 {
+    font-size: 18px; font-weight: 600; margin: 0;
+    text-transform: none; letter-spacing: 0; color: var(--text);
+  }
+  .library-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 18px;
+  }
+  .library-empty { color: var(--muted); font-size: 14px; }
+  .lib-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .lib-cover {
+    position: relative;
+    aspect-ratio: 2 / 3;
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s;
+  }
+  .lib-cover:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
+  .lib-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .lib-cover .default-cover {
+    width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted);
+  }
+  .lib-cover .default-cover svg { width: 46%; height: 46%; }
+  .lib-badge {
+    position: absolute;
+    top: 6px; left: 6px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    padding: 3px 6px;
+    border-radius: 6px;
+    line-height: 1;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+  }
+  .lib-title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .lib-sub { font-size: 11px; color: var(--muted); }
+  .lib-actions { display: flex; gap: 4px; margin-top: 2px; }
+  .lib-act {
+    flex: 1;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 0;
+    font-size: 11px;
+    cursor: pointer;
+    transition: border-color 0.12s, color 0.12s;
+  }
+  .lib-act:hover { border-color: var(--accent); }
+  .lib-act.danger:hover { border-color: #ff6b6b; color: #ff6b6b; }
+
+  /* ---- Mobile / small screens ---- */
+  @media (max-width: 600px) {
+    header { padding: 12px 14px; }
+    header h1 { font-size: 16px; }
+    header p { font-size: 12px; }
+    .header-row { gap: 10px; }
+    .nav-btn { padding: 8px 12px; font-size: 13px; }
+    main { padding: 14px; gap: 14px; }
+    .library-view { padding: 14px; }
+    .display { min-height: 160px; padding: 14px; }
+    .stage { gap: 12px; }
+    .panel { padding: 14px; gap: 16px; }
+    .transport { gap: 8px; }
+    .transport button { padding: 10px 14px; }
+    .progress-wrap { order: 3; flex-basis: 100%; min-width: 0; }
+    .transport .counter, #timeRemaining { font-size: 12px; }
+    .library-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
+    .lib-act { font-size: 12px; padding: 7px 0; } /* larger tap targets */
+    /* 16px form fields stop iOS Safari/Chrome auto-zooming on focus */
+    textarea, select { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div class="header-row">
+      <div>
+        <h1>Words Per Minute Reader</h1>
+        <p>Paste any length of text, set your speed, and read one word at a time.</p>
+      </div>
+      <button class="nav-btn" id="libraryBtn">📚 Library</button>
+    </div>
+  </header>
+
+  <main id="readerView">
+    <!-- Stage: text input + display -->
+    <div class="stage">
+      <div class="control">
+        <div class="input-head">
+          <label for="textInput">Your text: <span class="val"><span id="wordTotal">0</span> words</span></label>
+          <div>
+            <input type="file" id="fileInput" accept=".txt,.md,.text,.docx,.pdf,.epub" hidden>
+            <button type="button" id="importBtn">⬆ Import file</button>
+          </div>
+        </div>
+        <textarea id="textInput" placeholder="Paste or type your text here, or import a .txt, .docx, .pdf, or .epub file (drag it onto this box). No character limit — paste an entire article, chapter, or book."></textarea>
+        <div class="field-meta">
+          <span id="importStatus"></span>
+          <span id="charMeta">0 characters</span>
+        </div>
+      </div>
+
+      <div class="display">
+        <div id="word">Ready</div>
+      </div>
+
+      <div class="transport">
+        <button id="playBtn" class="primary">▶ Play</button>
+        <button id="resetBtn">⟲ Reset</button>
+        <div class="progress-wrap">
+          <div class="progress-track" id="progressTrack"></div>
+        </div>
+        <div class="counter"><span id="curIndex">0</span> / <span id="curTotal">0</span></div>
+        <span id="timeRemaining"></span>
+      </div>
+
+      <div class="chapter-nav hidden" id="chapterNav">
+        <button class="icon-btn" id="prevChapBtn" title="Previous chapter">‹</button>
+        <select id="chapterSelect" title="Jump to chapter"></select>
+        <button class="icon-btn" id="nextChapBtn" title="Next chapter">›</button>
+      </div>
+    </div>
+    <div id="chapterTip"></div>
+
+    <!-- Control panel -->
+    <aside class="panel">
+      <h2>Control Panel</h2>
+
+      <div class="control">
+        <div class="wpm-big">
+          <span>Words per minute</span>
+          <strong><span id="wpmVal">300</span></strong>
+        </div>
+        <input type="range" id="wpm" min="50" max="1200" step="10" value="300">
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="control">
+        <label for="fontSize"><span>Font size</span><span class="val"><span id="fontSizeVal">64</span>px</span></label>
+        <input type="range" id="fontSize" min="20" max="160" step="2" value="64">
+      </div>
+
+      <div class="control">
+        <label for="fontFamily"><span>Font</span></label>
+        <select id="fontFamily">
+          <option value="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">Sans-serif (default)</option>
+          <option value="Georgia, 'Times New Roman', serif">Serif</option>
+          <option value="'Courier New', ui-monospace, Menlo, monospace">Monospace</option>
+          <option value="Verdana, Geneva, sans-serif">Verdana</option>
+          <option value="'Trebuchet MS', 'Segoe UI', sans-serif">Trebuchet</option>
+          <option value="Garamond, 'Palatino Linotype', 'Book Antiqua', serif">Garamond</option>
+        </select>
+      </div>
+
+      <div class="control">
+        <div class="toggle-row">
+          <span>Dark mode</span>
+          <label class="switch">
+            <input type="checkbox" id="darkToggle" checked>
+            <span class="slider-toggle"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="control">
+        <div class="toggle-row">
+          <span>Highlight middle letter</span>
+          <label class="switch">
+            <input type="checkbox" id="pivotToggle" checked>
+            <span class="slider-toggle"></span>
+          </label>
+        </div>
+        <p class="hint" style="margin:8px 0 0">Colours the central letter of each word red to anchor your eye.</p>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="control">
+        <label><span>Font colour</span></label>
+        <div class="color-row">
+          <input type="color" id="fontColor" value="#e8e8ea">
+          <div class="swatches" id="swatches"></div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="control">
+        <h2>Bookmarks</h2>
+        <button class="panel-btn" id="bookmarkBtn" style="margin-top:10px">★ Bookmark current position</button>
+        <div class="bm-list" id="bookmarkList"></div>
+        <p class="bm-empty" id="resumeNote"></p>
+      </div>
+
+      <div class="divider"></div>
+      <p class="hint">Tip: Space = play/pause · ← / → step one word · ↑ / ↓ adjust speed · [ / ] previous/next chapter.</p>
+    </aside>
+  </main>
+
+  <!-- Library page -->
+  <section class="library-view hidden" id="libraryView">
+    <div class="library-head">
+      <h2>Your Library</h2>
+      <div class="row-2" style="gap:8px">
+        <button class="nav-btn" id="exportBtn">⬇ Export backup</button>
+        <button class="nav-btn" id="importDataBtn">⬆ Import backup</button>
+      </div>
+    </div>
+    <div class="library-grid" id="libraryGrid"></div>
+    <p class="library-empty hidden" id="libraryEmpty">No documents yet. Go to the reader and import or paste some text — it'll appear here automatically.</p>
+  </section>
+
+  <input type="file" id="importDataInput" accept="application/json,.json" hidden>
+  <input type="file" id="coverInput" accept="image/*" hidden>
+
+<!-- Vendored, offline parsing libraries -->
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/mammoth.browser.min.js"></script>
+<script src="vendor/pdf.min.js"></script>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+
+  const els = {
+    textInput: $("textInput"),
+    word: $("word"),
+    playBtn: $("playBtn"),
+    resetBtn: $("resetBtn"),
+    progressTrack: $("progressTrack"),
+    chapterNav: $("chapterNav"),
+    chapterSelect: $("chapterSelect"),
+    prevChapBtn: $("prevChapBtn"),
+    nextChapBtn: $("nextChapBtn"),
+    chapterTip: $("chapterTip"),
+    bookmarkBtn: $("bookmarkBtn"),
+    bookmarkList: $("bookmarkList"),
+    resumeNote: $("resumeNote"),
+    libraryBtn: $("libraryBtn"),
+    readerView: $("readerView"),
+    libraryView: $("libraryView"),
+    libraryGrid: $("libraryGrid"),
+    libraryEmpty: $("libraryEmpty"),
+    coverInput: $("coverInput"),
+    exportBtn: $("exportBtn"),
+    importDataBtn: $("importDataBtn"),
+    importDataInput: $("importDataInput"),
+    curIndex: $("curIndex"),
+    curTotal: $("curTotal"),
+    wordTotal: $("wordTotal"),
+    charMeta: $("charMeta"),
+    wpm: $("wpm"),
+    wpmVal: $("wpmVal"),
+    fontSize: $("fontSize"),
+    fontSizeVal: $("fontSizeVal"),
+    pivotToggle: $("pivotToggle"),
+    fontColor: $("fontColor"),
+    swatches: $("swatches"),
+    fontFamily: $("fontFamily"),
+    darkToggle: $("darkToggle"),
+    timeRemaining: $("timeRemaining"),
+    fileInput: $("fileInput"),
+    importBtn: $("importBtn"),
+    importStatus: $("importStatus"),
+  };
+
+  // pdf.js worker (vendored). If the browser blocks the worker over file://,
+  // pdf.js automatically falls back to parsing on the main thread.
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+  }
+
+  let words = [];
+  let index = 0;
+  let playing = false;
+  let timer = null;
+  let colorCustomized = false; // true once the user picks a font colour
+
+  // Current document: id (content hash), title, chapters, bookmarks.
+  // `words`/`index` above hold its tokenised text and reading position.
+  let doc = { id: null, title: "", chapters: [], bookmarks: [], cover: null };
+  let segments = [];        // [{start, end, el, fill}] for the progress bar
+  let saveTimer = null;     // debounce for persisting position
+  let reindexTimer = null;  // debounce for re-detecting chapters on manual edits
+
+  // --- Tokenise text into words (handles any length, any whitespace) ---
+  function tokenize(text) {
+    const trimmed = text.trim();
+    if (!trimmed) return [];
+    return trimmed.split(/\s+/);
+  }
+
+  function updateTextStats() {
+    words = tokenize(els.textInput.value);
+    els.wordTotal.textContent = words.length.toLocaleString();
+    els.charMeta.textContent = els.textInput.value.length.toLocaleString() + " characters";
+    els.curTotal.textContent = words.length;
+    if (index >= words.length) index = 0;
+    renderWord();
+    renderSegments();   // also calls updateProgress()
+    renderChapterNav();
+    renderBookmarks();
+  }
+
+  // --- Render the current word, with optional red pivot letter ---
+  function renderWord() {
+    if (words.length === 0) {
+      els.word.textContent = "Ready";
+      els.curIndex.textContent = "0";
+      return;
+    }
+    const w = words[Math.min(index, words.length - 1)];
+    els.curIndex.textContent = (index + 1);
+
+    if (els.pivotToggle.checked && w.length > 0) {
+      const pivot = Math.floor((w.length - 1) / 2);
+      const before = w.slice(0, pivot);
+      const mid = w[pivot];
+      const after = w.slice(pivot + 1);
+      els.word.innerHTML =
+        escapeHtml(before) +
+        '<span class="pivot">' + escapeHtml(mid) + '</span>' +
+        escapeHtml(after);
+    } else {
+      els.word.textContent = w;
+    }
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  function updateProgress() {
+    for (const seg of segments) {
+      const span = seg.end - seg.start;
+      const pct = span > 0 ? ((index - seg.start) / span) * 100 : 0;
+      seg.fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+    }
+    updateActiveChapter();
+    updateReadingTime();
+    scheduleSave();
+  }
+
+  // --- Estimated reading time remaining at the current WPM ---
+  function formatDuration(minutes) {
+    const totalSec = Math.round(minutes * 60);
+    if (totalSec < 60) return "<1 min";
+    const m = Math.round(minutes);
+    if (m < 60) return m + " min";
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return h + " h" + (rem ? " " + rem + " min" : "");
+  }
+
+  function updateReadingTime() {
+    if (words.length === 0) { els.timeRemaining.textContent = ""; return; }
+    const wpm = parseInt(els.wpm.value, 10) || 1;
+    const remaining = Math.max(0, words.length - index);
+    els.timeRemaining.textContent = "≈ " + formatDuration(remaining / wpm) + " left";
+  }
+
+  // --- Timing. A longer word gets a touch more time. ---
+  function intervalForCurrent() {
+    const wpm = parseInt(els.wpm.value, 10);
+    const base = 60000 / wpm;
+    const w = words[index] || "";
+    // small extra dwell for long words and words ending a sentence
+    let factor = 1;
+    if (w.length > 8) factor += 0.25;
+    if (/[.!?,;:]$/.test(w)) factor += 0.4;
+    return base * factor;
+  }
+
+  function tick() {
+    renderWord();
+    updateProgress();
+    if (index >= words.length - 1) {
+      stop();
+      return;
+    }
+    timer = setTimeout(() => {
+      index++;
+      tick();
+    }, intervalForCurrent());
+  }
+
+  function play() {
+    if (words.length === 0) { updateTextStats(); }
+    if (words.length === 0) return;
+    if (index >= words.length - 1) index = 0; // restart if at end
+    playing = true;
+    els.playBtn.textContent = "❚❚ Pause";
+    els.playBtn.classList.remove("primary");
+    tick();
+  }
+
+  function stop() {
+    playing = false;
+    clearTimeout(timer);
+    timer = null;
+    els.playBtn.textContent = "▶ Play";
+    els.playBtn.classList.add("primary");
+  }
+
+  function togglePlay() {
+    if (playing) stop(); else play();
+  }
+
+  function reset() {
+    stop();
+    index = 0;
+    renderWord();
+    updateProgress();
+  }
+
+  function step(delta) {
+    jumpTo(index + delta);
+  }
+
+  function jumpTo(i) {
+    stop();
+    if (words.length === 0) return;
+    index = Math.max(0, Math.min(words.length - 1, i));
+    renderWord();
+    updateProgress();
+  }
+
+  // ---------------------------------------------------------------
+  //  Chapters & the segmented progress bar
+  // ---------------------------------------------------------------
+  function setChapters(ch) {
+    ch = (ch || []).slice().sort((a, b) => a.index - b.index);
+    if (ch.length && ch[0].index > 0) ch.unshift({ title: "Introduction", index: 0 });
+    doc.chapters = ch;
+    renderSegments();
+    renderChapterNav();
+  }
+
+  function renderSegments() {
+    els.progressTrack.innerHTML = "";
+    segments = [];
+    let bounds;
+    if (doc.chapters.length > 0) {
+      bounds = doc.chapters.map((c, i) => ({
+        start: c.index,
+        end: i + 1 < doc.chapters.length ? doc.chapters[i + 1].index : words.length,
+        title: c.title,
+      }));
+    } else {
+      bounds = [{ start: 0, end: words.length, title: "" }];
+    }
+    bounds.forEach((b) => {
+      const span = Math.max(1, b.end - b.start);
+      const seg = document.createElement("div");
+      seg.className = "seg";
+      seg.style.flexGrow = String(span);
+      const fill = document.createElement("div");
+      fill.className = "seg-fill";
+      seg.appendChild(fill);
+      seg.addEventListener("click", (e) => {
+        const r = seg.getBoundingClientRect();
+        const frac = r.width ? (e.clientX - r.left) / r.width : 0;
+        jumpTo(Math.round(b.start + frac * (b.end - b.start)));
+      });
+      if (b.title) {
+        seg.addEventListener("mousemove", (e) => showTip(e, b.title));
+        seg.addEventListener("mouseleave", hideTip);
+      }
+      els.progressTrack.appendChild(seg);
+      segments.push({ start: b.start, end: b.end, el: seg, fill: fill });
+    });
+    updateProgress();
+  }
+
+  function currentChapterIndex() {
+    if (!doc.chapters.length) return -1;
+    let ci = 0;
+    for (let i = 0; i < doc.chapters.length; i++) {
+      if (index >= doc.chapters[i].index) ci = i; else break;
+    }
+    return ci;
+  }
+
+  function updateActiveChapter() {
+    const ci = currentChapterIndex();
+    segments.forEach((s, i) => s.el.classList.toggle("active", i === ci));
+    if (ci >= 0 && els.chapterSelect.selectedIndex !== ci) {
+      els.chapterSelect.selectedIndex = ci;
+    }
+  }
+
+  function showTip(e, text) {
+    els.chapterTip.textContent = text;
+    els.chapterTip.style.left = e.clientX + "px";
+    els.chapterTip.style.top = e.clientY + "px";
+    els.chapterTip.style.opacity = "1";
+  }
+  function hideTip() { els.chapterTip.style.opacity = "0"; }
+
+  function renderChapterNav() {
+    const has = doc.chapters.length > 0;
+    els.chapterNav.classList.toggle("hidden", !has);
+    if (!has) return;
+    els.chapterSelect.innerHTML = "";
+    doc.chapters.forEach((c, i) => {
+      const o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = (i + 1) + ". " + c.title;
+      els.chapterSelect.appendChild(o);
+    });
+    updateActiveChapter();
+  }
+
+  function gotoChapter(delta) {
+    if (!doc.chapters.length) return;
+    let ci = currentChapterIndex();
+    ci = Math.max(0, Math.min(doc.chapters.length - 1, ci + delta));
+    jumpTo(doc.chapters[ci].index);
+  }
+
+  // ---------------------------------------------------------------
+  //  Chapter detection from text / HTML / sections
+  // ---------------------------------------------------------------
+  function detectChaptersFromText(text) {
+    const lines = text.split("\n");
+    const chapters = [];
+    let wordPos = 0;
+    const reMd = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
+    // A numbered heading: keyword immediately followed by a digit, roman
+    // numeral, or spelled-out number. This rejects prose like
+    // "book with a red back..." while keeping "PART ONE" / "Chapter 1".
+    const reNum = /^(chapter|part|book|section|volume|canto|act|scene)\b[\s.:#\-–—]*(\d{1,4}|[ivxlcdm]{1,8}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b/i;
+    // Standalone front/back-matter headings (must be on their own line).
+    const reSpecial = /^(prologue|epilogue|foreword|preface|afterword|interlude)\s*[:.\-–—]?\s*$/i;
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      const wc = line ? line.split(/\s+/).length : 0;
+      if (line) {
+        const m1 = reMd.exec(rawLine);
+        if (m1) chapters.push({ title: m1[2].trim(), index: wordPos });
+        else if (line.length <= 60 && (reNum.test(line) || reSpecial.test(line))) {
+          chapters.push({ title: line, index: wordPos });
+        }
+      }
+      wordPos += wc;
+    }
+    if (chapters.length > 400) return []; // avoid silly over-segmentation
+    return chapters;
+  }
+
+  function assembleSections(sections) {
+    const parts = [];
+    const chapters = [];
+    let running = 0;
+    for (const sec of sections) {
+      const cleaned = cleanText(sec.text || "");
+      if (!cleaned) continue;
+      const wc = cleaned.split(/\s+/).length;
+      chapters.push({ title: sec.title || ("Section " + (chapters.length + 1)), index: running });
+      parts.push(cleaned);
+      running += wc;
+    }
+    return { text: parts.join("\n\n"), chapters: chapters };
+  }
+
+  function sectionsFromHtml(root, headingSel) {
+    const headingTags = new Set(headingSel.split(",").map((s) => s.trim().toUpperCase()));
+    root.querySelectorAll("script, style").forEach((n) => n.remove());
+    const blocks = root.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,td");
+    if (!blocks.length) return [{ title: "", text: root.textContent || "" }];
+    const sections = [];
+    let cur = { title: "", text: "" };
+    const pushCur = () => { if (cur.text.trim() || cur.title) sections.push(cur); };
+    blocks.forEach((el) => {
+      const txt = (el.textContent || "").trim();
+      if (headingTags.has(el.tagName.toUpperCase())) {
+        pushCur();
+        cur = { title: txt, text: "" };
+      } else if (txt) {
+        cur.text += txt + "\n";
+      }
+    });
+    pushCur();
+    return sections;
+  }
+
+  function deriveTitleFromText(text) {
+    const w = text.trim().split(/\s+/).slice(0, 6).join(" ");
+    if (!w) return "Untitled";
+    return w.length > 40 ? w.slice(0, 40) + "…" : w;
+  }
+
+  function scheduleReindex() {
+    clearTimeout(reindexTimer);
+    reindexTimer = setTimeout(() => {
+      const text = els.textInput.value;
+      if (!text.trim()) { setChapters([]); renderBookmarks(); return; }
+      setChapters(detectChaptersFromText(text));
+      saveDoc();
+    }, 400);
+  }
+
+  // ---------------------------------------------------------------
+  //  Persistence (IndexedDB) — stores extracted text + progress
+  // ---------------------------------------------------------------
+  const DB_NAME = "wpmReader";
+  const STORE = "docs";
+  let dbPromise = null;
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((res, rej) => {
+      let req;
+      try { req = indexedDB.open(DB_NAME, 1); }
+      catch (e) { rej(e); return; }
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "id" });
+      };
+      req.onsuccess = () => res(req.result);
+      req.onerror = () => rej(req.error);
+    });
+    return dbPromise;
+  }
+  function idbReq(req) {
+    return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+  }
+  async function dbPut(rec) {
+    try { const db = await openDB(); return await idbReq(db.transaction(STORE, "readwrite").objectStore(STORE).put(rec)); }
+    catch (e) { console.warn("Storage unavailable:", e); }
+  }
+  async function dbGet(id) {
+    try { const db = await openDB(); return await idbReq(db.transaction(STORE, "readonly").objectStore(STORE).get(id)); }
+    catch (e) { return null; }
+  }
+  async function dbGetAll() {
+    try { const db = await openDB(); return (await idbReq(db.transaction(STORE, "readonly").objectStore(STORE).getAll())) || []; }
+    catch (e) { return []; }
+  }
+  async function dbDelete(id) {
+    try { const db = await openDB(); return await idbReq(db.transaction(STORE, "readwrite").objectStore(STORE).delete(id)); }
+    catch (e) {}
+  }
+
+  function hashText(s) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return (h >>> 0).toString(16) + "-" + s.length.toString(16);
+  }
+
+  function currentRecord() {
+    return {
+      id: doc.id,
+      title: doc.title,
+      text: els.textInput.value,
+      wordCount: words.length,
+      position: index,
+      chapters: doc.chapters,
+      bookmarks: doc.bookmarks,
+      cover: doc.cover || null,
+      updated: Date.now(),
+    };
+  }
+  async function saveDoc() {
+    if (!doc.id) return;
+    await dbPut(currentRecord());
+    renderLibrary();
+  }
+  function scheduleSave() {
+    if (!doc.id || words.length === 0) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { dbPut(currentRecord()); }, 600);
+  }
+
+  // ---------------------------------------------------------------
+  //  Bookmarks
+  // ---------------------------------------------------------------
+  function renderBookmarks() {
+    els.bookmarkList.innerHTML = "";
+    const bms = (doc.bookmarks || []).slice().sort((a, b) => a.index - b.index);
+    if (!bms.length) {
+      const p = document.createElement("div");
+      p.className = "bm-empty";
+      p.textContent = doc.id ? "No bookmarks yet." : "Load some text to add bookmarks.";
+      els.bookmarkList.appendChild(p);
+      return;
+    }
+    bms.forEach((bm) => {
+      const item = document.createElement("div");
+      item.className = "bm-item";
+      const go = document.createElement("button");
+      go.className = "bm-go";
+      const label = document.createElement("span");
+      label.className = "bm-label";
+      label.textContent = bm.label;
+      const sub = document.createElement("span");
+      sub.className = "bm-sub";
+      const pct = words.length ? Math.round((bm.index / words.length) * 100) : 0;
+      sub.textContent = "word " + (bm.index + 1).toLocaleString() + " · " + pct + "%";
+      go.appendChild(label); go.appendChild(sub);
+      go.addEventListener("click", () => jumpTo(bm.index));
+      const del = document.createElement("button");
+      del.className = "bm-del";
+      del.textContent = "×";
+      del.title = "Delete bookmark";
+      del.addEventListener("click", () => {
+        doc.bookmarks = doc.bookmarks.filter((b) => b !== bm);
+        renderBookmarks(); saveDoc();
+      });
+      item.appendChild(go); item.appendChild(del);
+      els.bookmarkList.appendChild(item);
+    });
+  }
+
+  function addBookmark() {
+    if (words.length === 0) { setStatus("Nothing to bookmark yet.", "error"); return; }
+    const ci = currentChapterIndex();
+    const suggested = (ci >= 0 ? doc.chapters[ci].title + " — " : "") + "word " + (index + 1);
+    const label = window.prompt("Bookmark name:", suggested);
+    if (label === null) return;
+    doc.bookmarks = doc.bookmarks || [];
+    doc.bookmarks.push({ label: label.trim() || suggested, index: index, created: Date.now() });
+    renderBookmarks();
+    saveDoc();
+  }
+
+  function showResume(i) {
+    els.resumeNote.textContent =
+      "Resumed at word " + (i + 1).toLocaleString() + " of " + words.length.toLocaleString() + ".";
+  }
+
+  // ---------------------------------------------------------------
+  //  Library (recent documents) + backup export/import
+  // ---------------------------------------------------------------
+  function defaultCoverHtml() {
+    return '<div class="default-cover">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" ' +
+      'stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H18a2 2 0 0 1 2 2v13a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2z"/>' +
+      '<path d="M8 4v15"/></svg></div>';
+  }
+
+  function viewIsLibrary() { return !els.libraryView.classList.contains("hidden"); }
+  function showLibrary() {
+    els.readerView.classList.add("hidden");
+    els.libraryView.classList.remove("hidden");
+    els.libraryBtn.textContent = "← Back to reader";
+    renderLibrary();
+  }
+  function showReader() {
+    els.libraryView.classList.add("hidden");
+    els.readerView.classList.remove("hidden");
+    els.libraryBtn.textContent = "📚 Library";
+  }
+  function toggleView() { if (viewIsLibrary()) showReader(); else showLibrary(); }
+
+  async function renderLibrary() {
+    const docs = await dbGetAll();
+    docs.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    els.libraryGrid.innerHTML = "";
+    els.libraryEmpty.classList.toggle("hidden", docs.length > 0);
+    docs.forEach((d) => els.libraryGrid.appendChild(buildCard(d)));
+  }
+
+  function buildCard(d) {
+    const card = document.createElement("div");
+    card.className = "lib-card";
+    const pct = d.wordCount ? Math.round((d.position || 0) / d.wordCount * 100) : 0;
+
+    const cover = document.createElement("div");
+    cover.className = "lib-cover";
+    cover.title = "Open";
+    if (d.cover) {
+      const img = document.createElement("img");
+      img.src = d.cover; img.alt = d.title || "cover";
+      cover.appendChild(img);
+    } else {
+      cover.innerHTML = defaultCoverHtml();
+    }
+    if ((d.position || 0) > 0 && pct > 0) {
+      const badge = document.createElement("span");
+      badge.className = "lib-badge";
+      badge.textContent = pct + "%";
+      cover.appendChild(badge);
+    }
+    cover.addEventListener("click", () => openDoc(d.id));
+
+    const title = document.createElement("div");
+    title.className = "lib-title";
+    title.textContent = d.title || "Untitled";
+
+    const sub = document.createElement("div");
+    sub.className = "lib-sub";
+    sub.textContent = (d.wordCount || 0).toLocaleString() + " words";
+
+    const actions = document.createElement("div");
+    actions.className = "lib-actions";
+    actions.appendChild(mkAct("Rename", () => renameDoc(d.id)));
+    actions.appendChild(mkAct("Cover", () => chooseCover(d.id)));
+    actions.appendChild(mkAct("Delete", () => deleteDocConfirm(d.id, d.title), true));
+
+    card.appendChild(cover);
+    card.appendChild(title);
+    card.appendChild(sub);
+    card.appendChild(actions);
+    return card;
+  }
+
+  function mkAct(label, fn, danger) {
+    const b = document.createElement("button");
+    b.className = "lib-act" + (danger ? " danger" : "");
+    b.textContent = label;
+    b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+    return b;
+  }
+
+  async function openDoc(id) {
+    await loadDocById(id);
+    showReader();
+  }
+
+  async function renameDoc(id) {
+    const rec = await dbGet(id);
+    if (!rec) return;
+    const name = window.prompt("Rename document:", rec.title || "Untitled");
+    if (name === null) return;
+    rec.title = name.trim() || rec.title || "Untitled";
+    await dbPut(rec);
+    if (id === doc.id) doc.title = rec.title;
+    renderLibrary();
+  }
+
+  let pendingCoverId = null;
+  function chooseCover(id) {
+    pendingCoverId = id;
+    els.coverInput.click();
+  }
+  async function applyCover(file) {
+    const id = pendingCoverId;
+    pendingCoverId = null;
+    if (!id || !file) return;
+    try {
+      const dataUrl = await fileToCover(file);
+      const rec = await dbGet(id);
+      if (!rec) return;
+      rec.cover = dataUrl;
+      await dbPut(rec);
+      if (id === doc.id) doc.cover = dataUrl;
+      renderLibrary();
+    } catch (e) {
+      console.error(e);
+      setStatus("Could not read that image.", "error");
+    }
+  }
+  // Downscale the chosen image to a compact JPEG thumbnail before storing.
+  function fileToCover(file) {
+    return new Promise((res, rej) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 320, maxH = 480;
+          const scale = Math.min(maxW / img.width, maxH / img.height, 1);
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w; canvas.height = h;
+          canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+          res(canvas.toDataURL("image/jpeg", 0.82));
+        };
+        img.onerror = () => rej(new Error("Bad image"));
+        img.src = reader.result;
+      };
+      reader.onerror = () => rej(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function deleteDocConfirm(id, title) {
+    if (!window.confirm('Delete "' + (title || "Untitled") + '"? This cannot be undone.')) return;
+    await dbDelete(id);
+    if (id === doc.id) {
+      stop();
+      doc = { id: null, title: "", chapters: [], bookmarks: [], cover: null };
+      els.textInput.value = "";
+      index = 0;
+      els.resumeNote.textContent = "";
+      updateTextStats();
+    }
+    renderLibrary();
+  }
+
+  async function loadDocById(id) {
+    const rec = await dbGet(id);
+    if (!rec) return;
+    stop();
+    els.textInput.value = rec.text || "";
+    doc = { id: rec.id, title: rec.title || "Untitled", chapters: [], bookmarks: rec.bookmarks || [], cover: rec.cover || null };
+    index = rec.position || 0;
+    updateTextStats();             // tokenises -> words (clamps index)
+    index = Math.min(rec.position || 0, Math.max(0, words.length - 1));
+    setChapters(rec.chapters || []);
+    renderBookmarks();
+    jumpTo(index);
+    if (index > 0) showResume(index); else els.resumeNote.textContent = "";
+    setStatus("Loaded " + (rec.title || "document"), "ok");
+  }
+
+  async function exportBackup() {
+    const docs = await dbGetAll();
+    const payload = { app: "wpm-reader", version: 1, exported: Date.now(), docs: docs };
+    const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "wpm-reader-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus("Exported " + docs.length + " document(s).", "ok");
+  }
+
+  async function importBackup(file) {
+    try {
+      const txt = await readAsText(file);
+      const data = JSON.parse(txt);
+      const docs = Array.isArray(data) ? data : (data.docs || []);
+      let n = 0;
+      for (const d of docs) { if (d && d.id) { await dbPut(d); n++; } }
+      await renderLibrary();
+      setStatus("Imported " + n + " document(s) from backup.", "ok");
+    } catch (e) {
+      setStatus("Could not read backup file.", "error");
+    }
+  }
+
+  // EPUB table-of-contents -> { href: title }
+  async function buildEpubToc(zip, opfDir, opfXml, manifest, parser) {
+    const map = {};
+    try {
+      let navHref = null;
+      opfXml.querySelectorAll("manifest > item").forEach((it) => {
+        if ((it.getAttribute("properties") || "").split(/\s+/).indexOf("nav") !== -1) navHref = it.getAttribute("href");
+      });
+      if (navHref && zip.file(opfDir + navHref)) {
+        const navDoc = parser.parseFromString(await zip.file(opfDir + navHref).async("string"), "text/html");
+        navDoc.querySelectorAll("nav a[href]").forEach((a) => {
+          const h = decodeURIComponent(a.getAttribute("href").split("#")[0]);
+          if (h && !map[h]) map[h] = a.textContent.trim();
+        });
+      }
+      if (!Object.keys(map).length) {
+        let ncxHref = null;
+        const spineEl = opfXml.querySelector("spine");
+        const tocId = spineEl && spineEl.getAttribute("toc");
+        if (tocId && manifest[tocId]) ncxHref = manifest[tocId];
+        if (!ncxHref) {
+          opfXml.querySelectorAll("manifest > item").forEach((it) => {
+            if ((it.getAttribute("media-type") || "") === "application/x-dtbncx+xml") ncxHref = it.getAttribute("href");
+          });
+        }
+        if (ncxHref && zip.file(opfDir + ncxHref)) {
+          const ncx = parser.parseFromString(await zip.file(opfDir + ncxHref).async("string"), "application/xml");
+          ncx.querySelectorAll("navPoint").forEach((np) => {
+            const content = np.querySelector("content");
+            const label = np.querySelector("navLabel > text");
+            if (content && label) {
+              const h = decodeURIComponent((content.getAttribute("src") || "").split("#")[0]);
+              if (h && !map[h]) map[h] = label.textContent.trim();
+            }
+          });
+        }
+      }
+    } catch (e) { /* TOC is best-effort */ }
+    return map;
+  }
+
+  // PDF outline -> chapters, mapping destinations to word positions
+  async function outlineToChapters(pdf, outline, pageWordStart) {
+    const chapters = [];
+    async function pageIndexOfDest(dest) {
+      try {
+        let explicit = dest;
+        if (typeof dest === "string") explicit = await pdf.getDestination(dest);
+        if (!Array.isArray(explicit) || !explicit[0]) return null;
+        return await pdf.getPageIndex(explicit[0]); // 0-based
+      } catch (e) { return null; }
+    }
+    async function walk(items, depth) {
+      for (const it of items) {
+        const pidx = await pageIndexOfDest(it.dest);
+        if (pidx !== null && pidx >= 0) {
+          chapters.push({ title: (it.title || "Untitled").trim(), index: pageWordStart[pidx + 1] || 0 });
+        }
+        if (depth < 1 && it.items && it.items.length) await walk(it.items, depth + 1);
+      }
+    }
+    await walk(outline, 0);
+    chapters.sort((a, b) => a.index - b.index);
+    return chapters;
+  }
+
+  // --- Wiring ---
+  els.textInput.addEventListener("input", () => {
+    const wasPlaying = playing;
+    stop();
+    index = 0;
+    els.resumeNote.textContent = "";
+    const text = els.textInput.value;
+    if (!text.trim()) {
+      doc = { id: null, title: "", chapters: [], bookmarks: [], cover: null };
+    } else if (!doc.id) {
+      // first manual content this session gets a stable id
+      doc.id = "paste-" + Date.now();
+      doc.title = deriveTitleFromText(text);
+    }
+    updateTextStats();
+    scheduleReindex();
+    if (wasPlaying) play();
+  });
+
+  els.playBtn.addEventListener("click", togglePlay);
+  els.resetBtn.addEventListener("click", reset);
+
+  els.wpm.addEventListener("input", () => {
+    els.wpmVal.textContent = els.wpm.value;
+    updateReadingTime();
+  });
+
+  els.fontSize.addEventListener("input", () => {
+    els.fontSizeVal.textContent = els.fontSize.value;
+    els.word.style.fontSize = els.fontSize.value + "px";
+  });
+
+  els.pivotToggle.addEventListener("change", renderWord);
+
+  els.fontColor.addEventListener("input", () => {
+    colorCustomized = true;
+    els.word.style.color = els.fontColor.value;
+  });
+
+  els.fontFamily.addEventListener("change", () => {
+    els.word.style.fontFamily = els.fontFamily.value;
+  });
+
+  // Dark mode is on by default; unchecking switches to the light theme.
+  function applyThemeWordColor() {
+    // Keep the displayed word readable on theme change unless the user
+    // has explicitly chosen a colour.
+    if (colorCustomized) return;
+    const themeText = getComputedStyle(document.body)
+      .getPropertyValue("--text").trim();
+    els.word.style.color = themeText;
+    els.fontColor.value = themeText;
+  }
+
+  els.darkToggle.addEventListener("change", () => {
+    document.documentElement.classList.toggle("light", !els.darkToggle.checked);
+    applyThemeWordColor();
+  });
+
+  // chapter navigation + bookmarks + library wiring
+  els.prevChapBtn.addEventListener("click", () => gotoChapter(-1));
+  els.nextChapBtn.addEventListener("click", () => gotoChapter(1));
+  els.chapterSelect.addEventListener("change", () => {
+    const ci = parseInt(els.chapterSelect.value, 10);
+    if (!isNaN(ci) && doc.chapters[ci]) jumpTo(doc.chapters[ci].index);
+  });
+  els.bookmarkBtn.addEventListener("click", addBookmark);
+  els.libraryBtn.addEventListener("click", toggleView);
+  els.coverInput.addEventListener("change", (e) => {
+    if (e.target.files[0]) applyCover(e.target.files[0]);
+    els.coverInput.value = "";
+  });
+  els.exportBtn.addEventListener("click", exportBackup);
+  els.importDataBtn.addEventListener("click", () => els.importDataInput.click());
+  els.importDataInput.addEventListener("change", (e) => {
+    if (e.target.files[0]) importBackup(e.target.files[0]);
+    els.importDataInput.value = "";
+  });
+
+  // preset swatches
+  const presetColors = ["#e8e8ea", "#ffffff", "#ffd479", "#7fffd4", "#4f9dff", "#ff9d9d"];
+  presetColors.forEach((c) => {
+    const s = document.createElement("div");
+    s.className = "swatch";
+    s.style.background = c;
+    s.title = c;
+    s.addEventListener("click", () => {
+      colorCustomized = true;
+      els.fontColor.value = c;
+      els.word.style.color = c;
+    });
+    els.swatches.appendChild(s);
+  });
+
+  // keyboard shortcuts (ignore when typing in the textarea)
+  document.addEventListener("keydown", (e) => {
+    if (document.activeElement === els.textInput) return;
+    switch (e.key) {
+      case " ": e.preventDefault(); togglePlay(); break;
+      case "ArrowRight": e.preventDefault(); step(1); break;
+      case "ArrowLeft": e.preventDefault(); step(-1); break;
+      case "[": e.preventDefault(); gotoChapter(-1); break;
+      case "]": e.preventDefault(); gotoChapter(1); break;
+      case "ArrowUp":
+        e.preventDefault();
+        els.wpm.value = Math.min(1200, parseInt(els.wpm.value, 10) + 10);
+        els.wpmVal.textContent = els.wpm.value;
+        break;
+      case "ArrowDown":
+        e.preventDefault();
+        els.wpm.value = Math.max(50, parseInt(els.wpm.value, 10) - 10);
+        els.wpmVal.textContent = els.wpm.value;
+        break;
+    }
+  });
+
+  // ---------------------------------------------------------------
+  //  File import: .txt / .md, .docx, .pdf, .epub  (all offline)
+  // ---------------------------------------------------------------
+  function setStatus(msg, type) {
+    els.importStatus.textContent = msg || "";
+    els.importStatus.className = type || "";
+  }
+
+  function getExt(name) {
+    const m = /\.([a-z0-9]+)$/i.exec(name || "");
+    return m ? m[1].toLowerCase() : "";
+  }
+
+  // Collapse extraction whitespace without destroying paragraph breaks.
+  function cleanText(s) {
+    return s
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t\f\v]+/g, " ")
+      .replace(/ ?\n ?/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  function readAsText(file) {
+    return file.text ? file.text() : new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.onerror = () => rej(r.error);
+      r.readAsText(file);
+    });
+  }
+
+  // Each extractor returns { text, chapters }.
+  async function extractTxt(file) {
+    const raw = await readAsText(file);
+    return { text: cleanText(raw), chapters: [] };
+  }
+
+  async function extractDocx(file) {
+    if (!window.mammoth) throw new Error("docx library not loaded.");
+    const buf = await file.arrayBuffer();
+    const result = await mammoth.convertToHtml({ arrayBuffer: buf });
+    const dom = new DOMParser().parseFromString(result.value || "", "text/html");
+    const sections = sectionsFromHtml(dom.body, "h1, h2");
+    return assembleSections(sections);
+  }
+
+  async function extractPdf(file) {
+    if (!window.pdfjsLib) throw new Error("pdf library not loaded.");
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    let out = "";
+    const pageWordStart = new Array(pdf.numPages + 2).fill(0);
+    let running = 0;
+    for (let p = 1; p <= pdf.numPages; p++) {
+      setStatus("Reading PDF page " + p + " of " + pdf.numPages + "…", "");
+      pageWordStart[p] = running;
+      const page = await pdf.getPage(p);
+      const content = await page.getTextContent();
+      // Reconstruct lines from positioned text items.
+      let lastY = null, line = "";
+      const parts = [];
+      for (const item of content.items) {
+        const y = item.transform[5];
+        if (lastY !== null && Math.abs(y - lastY) > 2) { parts.push(line); line = ""; }
+        line += item.str;
+        if (item.hasEOL) { parts.push(line); line = ""; }
+        lastY = y;
+      }
+      if (line) parts.push(line);
+      const pageText = cleanText(parts.join("\n"));
+      out += pageText + "\n\n";
+      running += pageText ? pageText.split(/\s+/).filter(Boolean).length : 0;
+    }
+    const text = out.trim();
+    if (!text.replace(/\s/g, "")) {
+      throw new Error("No selectable text found — this looks like a scanned/image PDF.");
+    }
+    let chapters = [];
+    try {
+      const outline = await pdf.getOutline();
+      if (outline && outline.length) chapters = await outlineToChapters(pdf, outline, pageWordStart);
+    } catch (e) { /* outline is best-effort */ }
+    return { text: text, chapters: chapters };
+  }
+
+  async function extractEpub(file) {
+    if (!window.JSZip) throw new Error("epub library not loaded.");
+    const buf = await file.arrayBuffer();
+    let zip;
+    try {
+      zip = await JSZip.loadAsync(buf);
+    } catch (e) {
+      throw new Error("Could not open the EPUB (it may be DRM-protected).");
+    }
+    const parser = new DOMParser();
+
+    // 1. Locate the OPF package file via META-INF/container.xml
+    const containerFile = zip.file("META-INF/container.xml");
+    if (!containerFile) throw new Error("Invalid EPUB: missing container.xml.");
+    const containerXml = parser.parseFromString(await containerFile.async("string"), "application/xml");
+    const rootfile = containerXml.querySelector("rootfile");
+    const opfPath = rootfile && rootfile.getAttribute("full-path");
+    if (!opfPath) throw new Error("Invalid EPUB: no package file.");
+
+    const opfDir = opfPath.includes("/") ? opfPath.replace(/\/[^/]*$/, "/") : "";
+    const opfXml = parser.parseFromString(await zip.file(opfPath).async("string"), "application/xml");
+
+    // 2. Build manifest (id -> href), spine order, and the table of contents
+    const manifest = {};
+    opfXml.querySelectorAll("manifest > item").forEach((it) => {
+      manifest[it.getAttribute("id")] = it.getAttribute("href");
+    });
+    const spine = Array.from(opfXml.querySelectorAll("spine > itemref"))
+      .map((ref) => manifest[ref.getAttribute("idref")])
+      .filter(Boolean);
+    const tocMap = await buildEpubToc(zip, opfDir, opfXml, manifest, parser);
+
+    // 3. Each spine document becomes one chapter, in reading order
+    const sections = [];
+    for (let i = 0; i < spine.length; i++) {
+      setStatus("Reading EPUB section " + (i + 1) + " of " + spine.length + "…", "");
+      const href = decodeURIComponent(spine[i].split("#")[0]);
+      const entry = zip.file(opfDir + href) || zip.file(href);
+      if (!entry) continue;
+      const docHtml = parser.parseFromString(await entry.async("string"), "text/html");
+      docHtml.querySelectorAll("script, style").forEach((n) => n.remove());
+      const root = docHtml.body || docHtml.documentElement;
+      // textContent runs block elements together ("OneThe"); add breaks first.
+      root.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+      root.querySelectorAll("p,div,li,tr,blockquote,section,article,header,footer,h1,h2,h3,h4,h5,h6")
+        .forEach((el) => el.insertAdjacentText("beforeend", "\n"));
+      const text = (root.textContent || "").trim();
+      if (!text) continue;
+      let title = tocMap[href];
+      if (!title) {
+        const h = docHtml.querySelector("h1, h2, h3, title");
+        title = h && h.textContent.trim() ? h.textContent.trim() : ("Chapter " + (sections.length + 1));
+      }
+      sections.push({ title: title, text: text });
+    }
+    if (!sections.length) throw new Error("No readable text found in this EPUB.");
+    return assembleSections(sections);
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    const ext = getExt(file.name);
+    const extractors = {
+      txt: extractTxt, md: extractTxt, text: extractTxt,
+      docx: extractDocx, pdf: extractPdf, epub: extractEpub,
+    };
+    const fn = extractors[ext];
+    if (!fn) {
+      setStatus("Unsupported file type: ." + ext, "error");
+      return;
+    }
+    stop();
+    els.importBtn.disabled = true;
+    setStatus("Importing " + file.name + "…", "");
+    try {
+      const result = await fn(file);
+      const text = result.text;
+      let chapters = result.chapters || [];
+      if (!chapters.length) chapters = detectChaptersFromText(text);
+
+      els.textInput.value = text;
+      const id = hashText(text);
+      const existing = await dbGet(id);
+      doc = {
+        id: id,
+        title: (existing && existing.title) || file.name,
+        chapters: [],
+        bookmarks: existing && existing.bookmarks ? existing.bookmarks : [],
+        cover: existing && existing.cover ? existing.cover : null,
+      };
+      index = existing && typeof existing.position === "number" ? existing.position : 0;
+      updateTextStats();          // tokenises -> words (clamps index)
+      index = Math.min(index, Math.max(0, words.length - 1));
+      setChapters(chapters);
+      renderBookmarks();
+      jumpTo(index);
+      if (existing && index > 0) showResume(index); else els.resumeNote.textContent = "";
+      await saveDoc();
+      const resumed = existing && index > 0 ? " (resumed where you left off)" : "";
+      setStatus("Imported " + words.length.toLocaleString() + " words from " + file.name + resumed, "ok");
+    } catch (err) {
+      console.error(err);
+      setStatus(err.message || "Could not read that file.", "error");
+    } finally {
+      els.importBtn.disabled = false;
+      els.fileInput.value = ""; // allow re-importing the same file
+    }
+  }
+
+  els.importBtn.addEventListener("click", () => els.fileInput.click());
+  els.fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
+
+  // Drag-and-drop onto the text box
+  ["dragenter", "dragover"].forEach((ev) =>
+    els.textInput.addEventListener(ev, (e) => {
+      e.preventDefault();
+      els.textInput.classList.add("drag-over");
+    })
+  );
+  ["dragleave", "dragend", "drop"].forEach((ev) =>
+    els.textInput.addEventListener(ev, () => els.textInput.classList.remove("drag-over"))
+  );
+  els.textInput.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files[0];
+    if (file && getExt(file.name) !== "") {
+      e.preventDefault();
+      handleFile(file);
+    }
+  });
+
+  // initial state — smaller default word size on phones so long words fit
+  if (window.matchMedia && window.matchMedia("(max-width: 600px)").matches) {
+    els.fontSize.value = 40;
+    els.fontSizeVal.textContent = "40";
+  }
+  els.word.style.fontSize = els.fontSize.value + "px";
+  els.word.style.fontFamily = els.fontFamily.value;
+  applyThemeWordColor(); // word follows the (dark) theme text colour by default
+  updateTextStats();
+
+  // Restore the most recently-read document from storage, if any.
+  (async function init() {
+    await renderLibrary();
+    const docs = await dbGetAll();
+    if (docs.length) {
+      docs.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+      await loadDocById(docs[0].id);
+    }
+  })();
+})();
+</script>
+
+<script>
+  // Register the service worker for offline/installable use.
+  // Skipped on file:// (only works over http/https), so local use is unaffected.
+  if (location.protocol.indexOf("http") === 0 && "serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js").catch(function () {});
+    });
+  }
+</script>
+</body>
+</html>

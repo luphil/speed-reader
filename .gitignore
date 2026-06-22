@@ -1,0 +1,5 @@
+# Local Claude Code tooling (not part of the app)
+.claude/
+
+# macOS
+.DS_Store
